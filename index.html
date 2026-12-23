@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lift Log">
+<title>Lift Log</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--ph:#6ee7b7;--ph-rgb:110,231,183;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--bg:#0b0f14;--fg:#e5e7eb;--panel:#121821;--line:#243041;--mut:#9ca3af}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:env(safe-area-inset-top) 12px calc(76px + env(safe-area-inset-bottom))}
+#app{max-width:720px;margin:0 auto}
+.sn-stack{display:flex;flex-direction:column;gap:10px}
+.sn-row-flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.sn-panel,.sn-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.sn-title{font-weight:700;letter-spacing:.06em;font-size:13px;color:var(--ph)}
+.sn-hint,.sn-muted{color:var(--mut)}
+.sn-hint{font-size:13px}
+.sn-empty{padding:24px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:12px}
+.sn-btn{background:#1f2937;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}
+.sn-btn.primary{background:var(--ph);color:#04120c;border-color:var(--ph);font-weight:700}
+.sn-btn.xs{padding:5px 9px;font-size:12px}
+.sn-input,.sn-select{background:#0f141b;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;font-size:16px;min-width:0}
+.sn-tabs{display:flex;gap:4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+.sn-tab{flex:1;background:none;border:1px solid var(--line);color:var(--mut);border-radius:8px;padding:9px 4px;font:inherit;font-size:12px;font-weight:700;letter-spacing:.05em;cursor:pointer}
+.sn-tab.on{background:rgba(var(--ph-rgb),.15);color:var(--ph);border-color:var(--ph)}
+.sn-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sn-stat{text-align:center}.sn-stat b{display:block;font-size:20px}.sn-stat span{font-size:10px;color:var(--mut);letter-spacing:.06em}
+.sn-badge{font-size:12px;padding:2px 8px;border-radius:99px;background:rgba(var(--ph-rgb),.15);color:var(--ph)}
+.ll-set{display:grid;grid-template-columns:24px 1fr 1fr 32px;gap:6px;align-items:center;margin:4px 0}
+.ll-set input{width:100%}
+.ll-ex{display:grid;grid-template-columns:2fr 48px 48px 48px 56px 30px;gap:5px;align-items:center;margin:4px 0}
+.ll-ex input{width:100%;padding:7px 5px}
+.ll-bars{display:flex;align-items:flex-end;gap:6px;height:90px}
+.ll-bars div{flex:1;background:rgba(var(--ph-rgb),.45);min-height:2px;position:relative;border-radius:3px 3px 0 0}
+.ll-bars span{position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:9px;opacity:.7}
+.ll-chart{width:100%;height:auto}
+.ll-pred{font-size:13px}
+.ll-flag{color:var(--warn)}
+#timer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;align-items:center;justify-content:center;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(11,15,20,.95);border-top:1px solid var(--line);z-index:10}
+#tleft{font-variant-numeric:tabular-nums;font-weight:700;font-size:20px;min-width:64px;text-align:center}
+#tleft.done{color:var(--ok)}
+body.overlay{padding:6px 6px 64px;font-size:13px;background:rgba(11,15,20,.92)}
+body.overlay .sn-panel{padding:8px}
+.ov-row{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--line)}
+.ov-row span{color:var(--mut);font-variant-numeric:tabular-nums;text-align:right}
+body.overlay #timer{padding:6px}
+</style>
+<link rel="stylesheet" href="orbit.css">
+<script src="catalog.js"></script><script src="atlas.js"></script>
+<script src="coach.js"></script><script src="focus.js"></script>
+</head>
+<body>
+<div id="app" class="sn-stack"></div>
+<div id="timer"></div>
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const SK = 'liftlog', TK = 'liftlog-timer';
+const OVERLAY = new URLSearchParams(location.search).has('overlay');
+if (OVERLAY) document.body.classList.add('overlay');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key = n => String(n).trim().toLowerCase();
+const ex = (name, sets, repMin, repMax, inc) => ({ name, sets, repMin, repMax, inc });
+const defState = () => ({
+  unit: 'lb', rot: 0, sessions: [], draft: null,
+  split: [
+    { name: 'Push', exercises: [ex('Bench Press',3,6,10,5), ex('Overhead Press',3,6,10,5), ex('Incline Dumbbell Press',3,8,12,5), ex('Lateral Raise',3,12,15,2.5), ex('Triceps Pushdown',3,10,15,5)] },
+    { name: 'Pull', exercises: [ex('Barbell Row',3,6,10,5), ex('Lat Pulldown',3,8,12,5), ex('Seated Cable Row',3,8,12,5), ex('Face Pull',3,12,15,2.5), ex('Biceps Curl',3,10,15,5)] },
+    { name: 'Legs', exercises: [ex('Squat',3,5,8,5), ex('Romanian Deadlift',3,6,10,10), ex('Leg Press',3,8,12,10), ex('Leg Curl',3,10,15,5), ex('Calf Raise',4,10,15,5)] }
+  ]
+});
+// Returns '' when d is safe to render, otherwise a reason. strict (imports) also requires real dates.
+function problem(d, strict) {
+  const obj = x => !!x && typeof x === 'object', str = x => typeof x === 'string';
+  const num = x => (typeof x === 'number' || (str(x) && x.trim() !== '')) && Number.isFinite(+x);
+  if (!obj(d) || !Array.isArray(d.sessions) || !Array.isArray(d.split)) return 'not a Lift Log backup';
+  if (d.unit != null && d.unit !== 'lb' && d.unit !== 'kg') return 'unit must be lb or kg';
+  for (let i = 0; i < d.sessions.length; i++) {
+    const s = d.sessions[i], at = 'session ' + (i + 1);
+    if (!obj(s) || !Array.isArray(s.entries)) return at + ' has no exercise list';
+    if (!str(s.date)) return at + ' has no date';
+    if (strict && !(/^\d{4}-\d{2}-\d{2}$/.test(s.date) && !isNaN(Date.parse(s.date)))) return at + ' has a missing or invalid date';
+    for (const e of s.entries) {
+      if (!obj(e) || !str(e.name) || !Array.isArray(e.sets)) return at + ' has an exercise without a name or set list';
+      if (!e.sets.every(t => obj(t) && num(t.w) && num(t.r))) return at + ' (' + e.name + ') has a set without numeric weight and reps';
+    }
+  }
+  for (let i = 0; i < d.split.length; i++) {
+    const day = d.split[i];
+    if (!obj(day) || !str(day.name) || !Array.isArray(day.exercises) || !day.exercises.every(e => obj(e) && str(e.name))) return 'split day ' + (i + 1) + ' is malformed';
+  }
+  if (d.draft != null && !(obj(d.draft) && Array.isArray(d.draft.entries) && d.draft.entries.every(e => obj(e) && str(e.name) && Array.isArray(e.sets) && e.sets.every(obj)))) return 'the in-progress session is malformed';
+  return '';
+}
+const valid = d => !problem(d, false);
+// Unreadable stored data is set aside, never silently overwritten, so it can be downloaded from DATA.
+const load = () => {
+  const raw = localStorage.getItem(SK);
+  if (raw == null) return defState();
+  try { const d = JSON.parse(raw); if (valid(d)) return d; } catch (e) {}
+  localStorage.setItem(SK + '-corrupt', raw);
+  return defState();
+};
+let S = load();
+let tab = 'log', progEx = null;
+const save = () => localStorage.setItem(SK, JSON.stringify(S));
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const dayNum = iso => Math.floor(new Date(iso + 'T12:00:00').getTime() / 86400000);
+const okDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(dayNum(v));
+const e1rm = (w, r) => w > 0 ? w * (1 + r / 30) : r; // same as coach.js: reps score unloaded work
+const r1 = n => Math.round(n * 10) / 10;
+
+function cfg(name) {
+  for (const d of S.split) for (const e of d.exercises) if (key(e.name) === key(name)) return e;
+  return { sets: 3, repMin: 6, repMax: 10, inc: 5 };
+}
+// skip: id of a session to leave out (the one being edited). Sessions without a valid date are skipped.
+function history(name, skip) {
+  const out = [];
+  for (const s of S.sessions) {
+    if ((skip != null && s.id === skip) || !okDate(s.date)) continue;
+    for (const e of s.entries) if (key(e.name) === key(name) && e.sets.length) out.push({ date: s.date, sets: e.sets });
+  }
+  return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+const best = h => Math.max(...h.sets.map(s => e1rm(s.w, s.r)));
+function stalled(name) {
+  const h = history(name);
+  if (h.length < 4) return false;
+  const prior = Math.max(...h.slice(0, -3).map(best));
+  return h.slice(-3).every(x => best(x) <= prior + 0.01);
+}
+function predict(name) {
+  const p=nextLift(history(name,editing(S.draft)?S.draft.editId:null),cfg(name),S.unit);
+  const target=(p.w==null||p.w==='')?'':`${p.w===0?'Bodyweight':p.w+' '+S.unit} × ${p.r} · `;
+  return {...p,note:target+p.note};
+}
+function startDraft(di) {
+  const d = S.split[di];
+  if (!d) return;
+  S.draft = { day: di, dayName: d.name, date: today(), notes: '', entries: d.exercises.map(e => {
+    return { name: e.name, sets: Array.from({ length: e.sets }, () => ({ w: '', r: '' })) };
+  }) };
+  save();
+}
+function finish() {
+  const d = S.draft;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) d.date = today();
+  for(const e of d.entries) for(const {w,r} of e.sets){
+    if(w==='' && r==='') continue;
+    if(w==='' || !Number.isFinite(+w) || +w<0 || !Number.isInteger(+r) || +r<1){
+      alert(e.name+': enter weight and whole reps, or leave both blank. Use 0 for bodyweight exercises.'); return false;
+    }
+  }
+  const entries = d.entries.map(e => ({ name: e.name, sets: e.sets.filter(s=>s.w!=='' && +s.w>=0 && +s.r>0).map(s=>({w:+s.w,r:+s.r})) })).filter(e=>e.sets.length);
+  if (!entries.length) { alert('Log at least one set with weight and reps.'); return false; }
+  const rec = { id: editing(d) ? d.editId : Date.now(), date: d.date, day: draftName(d, 'Custom'), notes: d.notes, entries };
+  const k = editing(d) ? S.sessions.findIndex(s => s.id === d.editId) : -1;
+  if (k >= 0) S.sessions[k] = rec; else S.sessions.push(rec);
+  if(!editing(d) && d.day>=0) S.rot = S.split.length ? (d.day + 1) % S.split.length : 0;
+  S.draft = null; save(); return true;
+}
+function reg(pts) {
+  const p = pts.slice(-8), n = p.length;
+  if (n < 3) return null;
+  const sx = p.reduce((a, q) => a + q.x, 0), sy = p.reduce((a, q) => a + q.y, 0);
+  const sxy = p.reduce((a, q) => a + q.x * q.y, 0), sxx = p.reduce((a, q) => a + q.x * q.x, 0);
+  const den = n * sxx - sx * sx;
+  if (!den) return null;
+  const m = (n * sxy - sx * sy) / den;
+  return { m, b: (sy - m * sx) / n };
+}
+function chart(pts, proj) {
+  const W = 400, H = 140, all = pts.concat(proj ? [proj] : []);
+  const xs = all.map(p => p.x), ys = all.map(p => p.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (x1 === x0) x1 = x0 + 1;
+  if (y1 === y0) { y1 += 1; y0 -= 1; }
+  const px = x => 30 + (x - x0) / (x1 - x0) * (W - 50), py = y => 110 - (y - y0) / (y1 - y0) * 100;
+  const line = pts.map(p => px(p.x) + ',' + py(p.y)).join(' ');
+  let svg = '<svg class="ll-chart" viewBox="0 0 ' + W + ' ' + H + '"><line x1="30" y1="110" x2="' + (W - 20) + '" y2="110" stroke="currentColor" opacity=".25"/>';
+  svg += '<polyline points="' + line + '" fill="none" stroke="var(--ph)" stroke-width="2"/>';
+  if (proj) { const l = pts[pts.length - 1]; svg += '<line x1="' + px(l.x) + '" y1="' + py(l.y) + '" x2="' + px(proj.x) + '" y2="' + py(proj.y) + '" stroke="var(--warn)" stroke-width="2" stroke-dasharray="5 4"/><circle cx="' + px(proj.x) + '" cy="' + py(proj.y) + '" r="4" fill="var(--warn)"/>'; }
+  pts.forEach(p => svg += '<circle cx="' + px(p.x) + '" cy="' + py(p.y) + '" r="3" fill="var(--ph)"/>');
+  svg += '<text x="2" y="16" font-size="10" fill="currentColor" opacity=".7">' + r1(y1) + '</text><text x="2" y="112" font-size="10" fill="currentColor" opacity=".7">' + r1(y0) + '</text>';
+  svg += '<text x="30" y="132" font-size="10" fill="currentColor" opacity=".7">' + esc(pts[0].d) + '</text><text x="' + (W - 20) + '" y="132" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">' + esc(pts[pts.length - 1].d) + (proj ? ' \u2192 +4 wk' : '') + '</text></svg>';
+  return svg;
+}
+const allNames = () => [...new Set(S.sessions.flatMap(s => s.entries.map(e => e.name)))].sort();
+const dayName = i => S.split[i] ? S.split[i].name : '-';
+const nextDay = () => S.split[S.rot] ? S.rot : 0;
+// The draft refers to its split day by index; dayName keeps the label if that day is deleted.
+const draftName = (d, fallback) => S.split[d.day] ? S.split[d.day].name : (d.dayName || fallback);
+// editId may be 0 or a string after an import, so test for presence, not truthiness.
+const editing = d => !!d && d.editId != null;
+
+const norm=n=>key(n).replace(/[^a-z0-9]/g,'').replace(/s$/,'');
+const catalog=new Map(lifts.map(x=>[norm(x[0]),x]));
+const group=n=>catalog.get(norm(n))?.[1]||'Other';
+const bodyOnly=n=>catalog.get(norm(n))?.[2]==='Calisthenics';
+const groups=[...new Set(lifts.map(x=>x[1]))].sort();
+let muscle='',query='',area='',styleFilter='';
+function library(){
+ const options=(a,v)=>a.map(n=>`<option ${v===n?'selected':''}>${n}</option>`).join('');
+ return `<aside class="sn-panel sn-stack"><div class="sn-title">EXERCISE LIBRARY · ${lifts.length}</div>
+ <input class="sn-input" type="search" id="findLift" placeholder="Search exercises or muscles" aria-label="Search exercises" value="${esc(query)}">
+ <div class="filters"><select class="sn-select" id="region" aria-label="Muscle"><option value="">All muscles</option>${options(groups,area)}</select><select class="sn-select" id="discipline" aria-label="Discipline"><option value="">All styles</option>${options(['Bodybuilding','Powerlifting','Calisthenics'],styleFilter)}</select></div>
+ <div class="sn-hint">${S.draft?'Tap to add to this session.':'Tap to start a custom session.'} For bodyweight lifts enter 0, or the added load.</div><div id="results"></div></aside>`;
+}
+function results(){
+ if(!$('#results'))return;
+ const buckets={};
+ lifts.forEach(([n,g,d],i)=>{
+ if(area&&area!==g||styleFilter&&styleFilter!==d||!query.trim().split(/\s+/).every(w=>norm(n+g+d+(g==='Lats'?' back latissimus':'')).includes(norm(w))))return;
+ (buckets[g]??=[]).push(`<button class="sn-btn" data-pick="${i}">${esc(n)} <small>${d} ＋</small></button>`);
+ });
+ $('#results').innerHTML=groups.filter(g=>buckets[g]).map(g=>`<h4>${g} · ${buckets[g].length}</h4>${buckets[g].join('')}`).join('')||'No matches. Try another muscle or style.';
+}
+document.addEventListener('input',e=>{
+ if(e.target.id==='findLift')query=e.target.value;
+ else if(e.target.id==='region')area=e.target.value;
+ else if(e.target.id==='discipline')styleFilter=e.target.value;
+ else return;
+ results();$('#results').scrollTop=0;
+});
+document.addEventListener('click',e=>{
+ const t=e.target.closest('[data-muscle],[data-pick]');if(!t||t.closest('.mf'))return;
+ if(t.dataset.muscle){muscle=t.dataset.muscle;progEx=null;render();$('#detail')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});return;}
+ const n=lifts[+t.dataset.pick][0];
+ if(!S.draft)S.draft={day:-1,date:today(),entries:[],notes:''};
+ const c=cfg(n);
+ S.draft.entries.push({name:n,sets:Array.from({length:c.sets},()=>({w:'',r:''}))});
+ save();render();Array.from(document.querySelectorAll('[data-f="w"]')).slice(-c.sets)[0]?.scrollIntoView({block:'center'});
+});
+function atlasView(){
+ const names=allNames();if(!muscle)muscle=names.length?group(names[0]):'Chest';
+ const available=groups.concat(names.some(n=>group(n)==='Other')?['Other']:[]);
+ const chips=available.filter(g=>["Other","Hips"].includes(g)).map(g=>`<button class="sn-btn" data-muscle="${g}" aria-pressed="${muscle===g}">${g}</button>`).join('');
+ const weekly=Array.from({length:8},(_,i)=>S.sessions.reduce((a,s)=>{
+ const days=dayNum(today())-dayNum(s.date);return a+(days>=0&&Math.floor(days/7)===7-i?s.entries.filter(e=>group(e.name)===muscle).reduce((b,e)=>b+e.sets.length,0):0);
+ },0));
+ return `<div class="layout"><aside class="sn-panel sn-stack"><div class="sn-title">MUSCLE ATLAS · ${muscle.toUpperCase()}</div><div class="figure">${muscleMap(muscle)}</div><div class="chips">${chips}</div></aside><section id="detail" class="sn-stack">${muscle==='Other'?'':muscleFocus(muscle==='Core'?'Abs':muscle)}<div class="sn-panel sn-stack"><div class="sn-title">${muscle.toUpperCase()} / SETS · LAST 8 WEEKS</div><div class="trend">${weekly.map(v=>`<i style="height:${Math.max(2,v*100/Math.max(1,...weekly))}%"></i>`).join('')}</div><div class="sn-row-flex">${weekly.map(v=>`<span>${v}</span>`).join('')}</div><div class="sn-hint">Oldest to newest · primary muscle only</div></div>${vProgress()}</section></div>`;
+}
+let lastView='';
+function screen(v){
+ if(lastView!==tab){
+   lastView=tab;
+   if(!matchMedia('(prefers-reduced-motion: reduce)').matches) $('#app').animate([{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:230,easing:'ease-out'});
+ }
+ document.body.dataset.view=tab;
+ const head=`<header><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 2 36 30 20 23 4 30Z M20 2v21"/><ellipse cx="20" cy="22" rx="20" ry="6" transform="rotate(-28 20 22)"/></svg>LIFT LOG <span>${tab.toUpperCase()} / ${S.unit.toUpperCase()}</span></header>`;
+ return [head,tab==='log'?`<div class="layout">${library()}<section class="sn-stack">${v}</section></div>`:tab==='history'||tab==='split'?`<div class="tiles">${v}</div>`:v];
+}
+
+function vLog() {
+  if (!S.draft) {
+    const nx = nextDay(), last = S.sessions[S.sessions.length - 1];
+    if (!S.split.length) return '<div class="sn-empty">Your split has no days. Add one in SPLIT.</div>';
+    return '<div class="sn-panel sn-stack"><div class="sn-title">START A SESSION</div>'
+      + '<div class="sn-hint">' + (last ? 'Last session: ' + esc(last.day) + ' on ' + esc(last.date) + '. ' : 'No sessions logged yet. ') + 'Next in your rotation: <b>' + esc(dayName(nx)) + '</b>.</div>'
+      + '<div class="sn-row-flex"><select class="sn-select" id="dayPick">' + S.split.map((d, i) => '<option value="' + i + '"' + (i === nx ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select>'
+      + '<button class="sn-btn primary" data-a="start">Start session</button></div></div>';
+  }
+  const d = S.draft;
+  let h = '<div class="sn-panel sn-stack"><div class="sn-row-flex"><div class="sn-title">' + (editing(d) ? 'EDITING · ' : '') + esc(draftName(d, 'Session')) + '</div><input class="sn-input" type="date" required data-f="date" value="' + esc(d.date) + '"></div></div>';
+  d.entries.forEach((e, i) => {
+    const p = predict(e.name);
+    h += '<div class="sn-card sn-stack"><div class="sn-row-flex"><b>' + esc(e.name) + '</b><button class="sn-btn xs" data-a="rmex" data-e="' + i + '">remove</button></div>'
+      + '<div class="ll-pred sn-muted"><strong>SESSION TARGET</strong>' + (p.last ? 'Last: ' + esc(p.last) + '<br>' : '') + '<span class="' + (p.flag ? 'll-flag' : '') + '">' + esc(p.note) + '</span></div>';
+    e.sets.forEach((s, j) => {
+      h += '<div class="ll-set"><span class="sn-muted">' + (j + 1) + '</span><input class="sn-input" type="number" inputmode="decimal" step="any" aria-label="Weight" min="0" placeholder="' + S.unit + '" data-e="' + i + '" data-s="' + j + '" data-f="w" value="' + esc(s.w) + '"><input class="sn-input" type="number" inputmode="numeric" min="1" aria-label="Reps" placeholder="reps" data-e="' + i + '" data-s="' + j + '" data-f="r" value="' + esc(s.r) + '"><button class="sn-btn xs" data-a="rmset" data-e="' + i + '" data-s="' + j + '">x</button></div>';
+    });
+    h += '<div><button class="sn-btn xs" data-a="addset" data-e="' + i + '">+ set</button></div></div>';
+  });
+  h += '<div class="sn-panel sn-stack"><div class="sn-row-flex"><input class="sn-input" id="newEx" list="exnames" placeholder="Add exercise" style="flex:1"><datalist id="exnames">' + allNames().map(n => '<option value="' + esc(n) + '">').join('') + '</datalist><button class="sn-btn" data-a="addex">Add</button></div>'
+    + '<input class="sn-input" data-f="notes" placeholder="Optional notes (sleep, energy, form)" value="' + esc(d.notes) + '">'
+    + '<div class="sn-row-flex"><button class="sn-btn primary" data-a="finish">' + (editing(d) ? 'Save changes' : 'Finish &amp; save') + '</button><button class="sn-btn" data-a="discard">' + (editing(d) ? 'Cancel edit' : 'Discard') + '</button></div></div>';
+  return h;
+}
+function vProgress() {
+  // Only lifts with at least one dated session can be charted.
+  const names = allNames().filter(n=>group(n)===muscle && history(n).length);
+  if (!names.length) return '<div class="sn-empty">Log a session to see progression and predictions.</div>';
+  if (!progEx || !names.includes(progEx)) progEx = names[0];
+  const hist = history(progEx), base = dayNum(hist[0].date);
+  const bw=bodyOnly(progEx)||hist.every(x=>x.sets.every(t=>t.w<=0));
+  const pts = hist.map(x => ({ x: dayNum(x.date) - base, y: bw?Math.max(...x.sets.map(t=>t.r)):r1(best(x)), d: x.date.slice(5) }));
+  const rg = reg(pts);
+  let proj = null, projTxt = 'Need 3+ sessions to project.';
+  if (rg) { const lx = pts[pts.length - 1].x; proj = { x: lx + 28, y: Math.max(0, r1(rg.m * (lx + 28) + rg.b)) }; projTxt = 'Trend: ' + (rg.m * 7 >= 0 ? '+' : '') + r1(rg.m * 7) + ' ' + (bw ? 'reps' : S.unit + ' e1RM') + ' per week. Projected ' + (bw ? 'best reps' : 'e1RM') + ' in 4 weeks: ' + proj.y + (bw ? ' reps.' : ' ' + S.unit + '.'); }
+  const pr = Math.max(...pts.map(p => p.y)), topW = Math.max(...hist.flatMap(x => x.sets.map(s => s.w)));
+  const chg = pts.length > 1 ? r1(pts[pts.length - 1].y - pts[0].y) : 0;
+  let h = '<div class="sn-panel sn-stack"><select class="sn-select" data-f="progEx">' + names.map(n => '<option' + (n === progEx ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>'
+    + '<div class="sn-stats"><div class="sn-stat"><b>' + pr + '</b><span>BEST E1RM</span></div><div class="sn-stat"><b>' + topW + '</b><span>TOP WEIGHT</span></div><div class="sn-stat"><b>' + (chg >= 0 ? '+' : '') + chg + '</b><span>SINCE FIRST</span></div><div class="sn-stat"><b>' + hist.length + '</b><span>SESSIONS</span></div></div>'
+    + (pts.length > 1 ? chart(pts, proj) : '<div class="sn-empty">One session so far. A second unlocks the chart.</div>')
+    + '<div class="sn-hint">' + esc(projTxt) + ' (' + (bw ? '' : 'estimated 1RM = weight \u00d7 (1 + reps/30); ') + 'dashed line is the projection)</div>'
+    + '<div><b>Next target:</b> ' + esc(predict(progEx).note) + '</div></div>';
+  if(bw) h=h.replace('BEST E1RM','BEST REPS').replace('TOP WEIGHT','TOP ADDED LOAD');
+  const wk = [], now = dayNum(today());
+  for (let i = 7; i >= 0; i--) {
+    const lo = now - (now + 3) % 7 - i * 7, hi = lo + 7;
+    const v = S.sessions.filter(s => { const d = dayNum(s.date); return d >= lo && d < hi; }).reduce((a, s) => a + s.entries.filter(e=>group(e.name)===muscle).reduce((b, e) => b + e.sets.reduce((c, t) => c + t.w * t.r, 0), 0), 0);
+    wk.push(v);
+  }
+  const mx = Math.max(1, ...wk);
+  h += '<div class="sn-panel sn-stack"><div class="sn-title">WEEKLY EXTERNAL LOAD (' + S.unit + ' \u00d7 reps, last 8 weeks)</div><div class="ll-bars">' + wk.map((v, i) => '<div style="height:' + Math.max(2, v / mx * 100) + '%" title="' + Math.round(v) + '"><span>' + (i === 7 ? 'now' : '-' + (7 - i)) + '</span></div>').join('') + '</div><div style="height:14px"></div></div>';
+  return h;
+}
+function vHistory() {
+  if (!S.sessions.length) return '<div class="sn-empty">No past sessions yet.</div>';
+  return [...S.sessions].sort((a, b) => a.date < b.date ? 1 : -1).map(s => {
+    const vol = s.entries.reduce((a, e) => a + e.sets.reduce((b, t) => b + t.w * t.r, 0), 0);
+    return '<div class="sn-card sn-stack"><div class="sn-row-flex"><b>' + esc(s.date || 'no date') + ' \u00b7 ' + esc(s.day) + '</b><span class="sn-badge">' + Math.round(vol) + ' ' + S.unit + ' vol</span><button class="sn-btn xs" data-a="editses" data-id="' + esc(s.id) + '">edit</button><button class="sn-btn xs" data-a="delses" data-id="' + s.id + '">delete</button></div>'
+      + s.entries.map(e => '<div class="ll-pred"><b>' + esc(e.name) + '</b> ' + e.sets.map(t => t.w + '\u00d7' + t.r).join(', ') + '</div>').join('')
+      + (s.notes ? '<div class="sn-muted ll-pred">' + esc(s.notes) + '</div>' : '') + '</div>';
+  }).join('');
+}
+function vSplit() {
+  const now = dayNum(today()), recent = S.sessions.filter(s => now - dayNum(s.date) <= 28).length, perWk = r1(recent / 4);
+  const stall = [...new Set(S.split.flatMap(d => d.exercises.map(e => e.name)))].filter(stalled);
+  const tips = [];
+  if (S.sessions.length >= 4) {
+    if (perWk > 0 && perWk < S.split.length - 0.75) tips.push('You average ' + perWk + ' sessions/week but the split has ' + S.split.length + ' days. Consider trimming to ' + Math.max(2, Math.round(perWk)) + ' days or a repeating rotation so each lift gets hit weekly.');
+    if (perWk >= S.split.length + 1.5) tips.push('You train ' + perWk + ' times/week on a ' + S.split.length + '-day split. Add a day or repeat the cycle on purpose.');
+  } else tips.push('Log 4+ sessions and the app will review split frequency against what you actually do.');
+  stall.forEach(n => tips.push(n + ' has stalled for 3 sessions. Try a variation swap or a deload.'));
+  let h = '<div class="sn-panel sn-stack"><div class="sn-title">SPLIT REVIEW</div>' + tips.map(t => '<div class="ll-pred">\u2022 ' + esc(t) + '</div>').join('') + '</div>';
+  S.split.forEach((d, i) => {
+    h += '<div class="sn-card sn-stack"><div class="sn-row-flex"><input class="sn-input" style="flex:1" data-sd="' + i + '" data-f="dname" value="' + esc(d.name) + '"><button class="sn-btn xs" data-a="dup" data-d="' + i + '">up</button><button class="sn-btn xs" data-a="ddown" data-d="' + i + '">down</button><button class="sn-btn xs" data-a="delday" data-d="' + i + '">delete day</button></div>'
+      + '<div class="ll-ex sn-muted"><span>Exercise</span><span>Sets</span><span>Min</span><span>Max</span><span>+' + S.unit + '</span><span></span></div>';
+    d.exercises.forEach((e, j) => {
+      h += '<div class="ll-ex"><input class="sn-input" data-sd="' + i + '" data-se="' + j + '" data-f="ename" value="' + esc(e.name) + '">'
+        + ['sets', 'repMin', 'repMax', 'inc'].map(f => '<input class="sn-input" type="number" inputmode="decimal" step="any" data-sd="' + i + '" data-se="' + j + '" data-f="' + f + '" value="' + e[f] + '">').join('')
+        + '<button class="sn-btn xs" data-a="delex" data-d="' + i + '" data-x="' + j + '">x</button></div>';
+    });
+    h += '<div><button class="sn-btn xs" data-a="addsplitex" data-d="' + i + '">+ exercise</button></div></div>';
+  });
+  h += '<div class="sn-row-flex"><button class="sn-btn primary" data-a="addday">+ Add day</button><button class="sn-btn" data-a="unit">Units: ' + S.unit + ' (label only)</button></div>'
+    + '<div class="sn-hint">Rep range drives overload: hit the max reps on every set and the next target adds the increment. Past sessions are kept when you edit the split.</div>';
+  return h;
+}
+function vData() {
+  return '<div class="sn-panel sn-stack"><div class="sn-title">BACKUP &amp; MOVE DATA</div>'
+    + '<div class="sn-hint">Your data is stored on this device only. Export a backup file to keep it safe or move it to another device, then import it there.</div>'
+    + '<div class="sn-row-flex"><button class="sn-btn primary" data-a="export">Export backup</button><label class="sn-btn">Import backup<input type="file" id="importFile" accept="application/json,.json" hidden></label></div>'
+    + '<div class="sn-hint">' + S.sessions.length + ' sessions, ' + S.split.length + ' split days stored.</div></div>'
+    + (localStorage.getItem(SK + '-corrupt') ? '<div class="sn-panel sn-stack"><div class="sn-title">UNREADABLE DATA SET ASIDE</div><div class="sn-hint">Stored data could not be read, so the app started fresh and kept the old copy. Download it before erasing.</div><div><button class="sn-btn" data-a="exportbad">Download unreadable data</button></div></div>' : '')
+    + '<div class="sn-panel sn-stack"><div class="sn-title">RESET</div><div class="sn-hint">Erase everything on this device. Export first.</div><div><button class="sn-btn" data-a="reset">Erase all data</button></div></div>';
+}
+function vOverlay() {
+  const d = S.draft;
+  if (!d) return '<div class="sn-panel sn-stack"><div class="sn-title">LIFT LOG</div><div class="sn-hint">No session running. Next: <b>' + esc(dayName(nextDay())) + '</b></div></div>';
+  return '<div class="sn-panel sn-stack"><div class="sn-title">' + esc(draftName(d, 'Session')) + '</div>'
+    + d.entries.map(e => '<div class="ov-row"><b>' + esc(e.name) + '</b><span>' + e.sets.map(s => (s.w === '' ? '?' : esc(s.w)) + '\u00d7' + (s.r === '' ? '?' : esc(s.r))).join(' ') + '</span></div>').join('')
+    + '</div>';
+}
+function render() {
+  try { renderView(); }
+  catch (err) {
+    // Bad data must never lock the user out of DATA (export, import, reset).
+    tab = 'data';
+    $('#app').innerHTML = '<div class="sn-panel sn-stack"><div class="sn-title">SOME DATA COULD NOT BE SHOWN</div><div class="sn-hint">' + esc((err && err.message) || err) + '. Export a backup, then import a good one or erase.</div></div>' + vData();
+  }
+}
+function renderView() {
+  if (OVERLAY) { $('#app').innerHTML = vOverlay(); return; }
+  const tabs = [['log', 'LOG'], ['progress', 'PROGRESS'], ['history', 'HISTORY'], ['split', 'SPLIT'], ['data', 'DATA']];
+  const [head,v]=screen(tab==='log'?vLog():tab==='progress'?atlasView():tab==='history'?vHistory():tab==='split'?vSplit():vData());
+  $('#app').innerHTML = head+'<div class="sn-tabs">' + tabs.map(t => '<button class="sn-tab' + (tab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' + v;
+  results();
+}
+
+// Rest timer: shared between the main window and the overlay through localStorage.
+const timerEnd = () => +localStorage.getItem(TK) || 0;
+function setTimer(sec) { localStorage.setItem(TK, sec ? String(Date.now() + sec * 1000) : '0'); tick(); }
+function tick() {
+  const el = $('#tleft'); if (!el) return;
+  const end = timerEnd(), left = Math.max(0, Math.round((end - Date.now()) / 1000));
+  el.textContent = left ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : (end ? 'GO' : 'Rest');
+  el.classList.toggle('done', !!end && !left);
+}
+$('#timer').innerHTML = '<span id="tleft">Rest</span>' + [60, 90, 120, 180].map(s => '<button class="sn-btn xs" data-t="' + s + '">' + s + 's</button>').join('') + '<button class="sn-btn xs" data-t="0">stop</button>';
+setInterval(tick, 500);
+
+function download(text, name) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function exportData() {
+  download(JSON.stringify({ app: 'lift-log', version: 1, exported: new Date().toISOString(), data: S }, null, 2), 'liftlog-backup-' + today() + '.json');
+}
+function importData(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const j = JSON.parse(rd.result), d = j && j.data ? j.data : j;
+      const bad = problem(d, true);
+      if (bad) throw new Error(bad + '. Nothing was changed');
+      if (!confirm('Replace all data on this device with ' + d.sessions.length + ' sessions from the backup?')) return;
+      d.sessions.forEach((s, i) => { if (s.id == null) s.id = Date.now() + i; });
+      S = Object.assign(defState(), d); save(); tab = 'history'; render();
+    } catch (e) { alert('Import failed: ' + e.message); }
+  };
+  rd.readAsText(file);
+}
+
+document.addEventListener('click', ev => {
+  const tm = ev.target.closest('[data-t]');
+  if (tm) return setTimer(+tm.dataset.t);
+  const t = ev.target.closest('[data-tab],[data-a]');
+  if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; window.scrollTo(0,0); return render(); }
+  const a = t.dataset.a, D = S.draft, di = +t.dataset.d, ei = +t.dataset.e, si = +t.dataset.s;
+  if (a === 'start') startDraft(+$('#dayPick').value);
+  else if (a === 'rmex') { D.entries.splice(ei, 1); save(); }
+  else if (a === 'rmset') { D.entries[ei].sets.splice(si, 1); save(); }
+  else if (a === 'addset') { const s = D.entries[ei].sets; s.push({ w: '', r: '' }); save(); }
+  else if (a === 'addex') { const n = $('#newEx').value.trim(); if (!n) return; const c = cfg(n); D.entries.push({ name: n, sets: Array.from({ length: c.sets }, () => ({ w: '', r: '' })) }); save(); }
+  else if (a === 'finish') { if (!finish()) return; tab = 'history'; }
+  else if (a === 'discard') { if (!confirm(editing(D) ? 'Cancel editing? The saved session stays as it was.' : 'Discard this session?')) return; S.draft = null; save(); }
+  else if (a === 'editses') {
+    const s = S.sessions.find(x => String(x.id) === t.dataset.id); if (!s) return;
+    if (D && !confirm('A session is in progress. Replace it with this saved session for editing? The in-progress entries will be lost.')) return;
+    S.draft = { day: -1, dayName: s.day, editId: s.id, date: okDate(s.date) ? s.date : today(), notes: s.notes || '', entries: s.entries.map(e => ({ name: e.name, sets: e.sets.map(x => ({ w: String(x.w), r: String(x.r) })) })) };
+    tab = 'log'; save(); window.scrollTo(0, 0);
+  }
+  else if (a === 'delses') { if (!confirm('Delete this session?')) return; S.sessions = S.sessions.filter(s => s.id !== +t.dataset.id); save(); }
+  else if (a === 'addday') { S.split.push({ name: 'Day ' + (S.split.length + 1), exercises: [] }); save(); }
+  else if (a === 'delday') {
+    const busy = D && D.day === di;
+    if (!confirm(busy ? 'Delete this day from the split? Your in-progress session is kept and saved under its current name. History is kept.' : 'Delete this day from the split? History is kept.')) return;
+    const gone = S.split.splice(di, 1)[0];
+    if (D) { if (D.day === di) { D.day = -1; D.dayName = gone.name; } else if (D.day > di) D.day--; }
+    S.rot = S.split.length ? Math.min(S.rot > di ? S.rot - 1 : S.rot, S.split.length - 1) : 0;
+    save();
+  }
+  else if ((a === 'dup' && di > 0) || (a === 'ddown' && di < S.split.length - 1)) {
+    const o = a === 'dup' ? di - 1 : di + 1;
+    [S.split[o], S.split[di]] = [S.split[di], S.split[o]];
+    if (D) { if (D.day === di) D.day = o; else if (D.day === o) D.day = di; }
+    if (S.rot === di) S.rot = o; else if (S.rot === o) S.rot = di;
+    save();
+  }
+  else if (a === 'addsplitex') { S.split[di].exercises.push(ex('New exercise', 3, 8, 12, 5)); save(); }
+  else if (a === 'delex') { S.split[di].exercises.splice(+t.dataset.x, 1); save(); }
+  else if (a === 'unit') { S.unit = S.unit === 'lb' ? 'kg' : 'lb'; save(); }
+  else if (a === 'export') return exportData();
+  else if (a === 'exportbad') return download(localStorage.getItem(SK + '-corrupt') || '', 'liftlog-unreadable-' + today() + '.json');
+  else if (a === 'reset') { if (!confirm('Erase all Lift Log data on this device?')) return; S = defState(); localStorage.removeItem(SK + '-corrupt'); save(); }
+  render();
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.id === 'importFile') { if (t.files[0]) importData(t.files[0]); t.value = ''; return; }
+  const f = t.dataset && t.dataset.f;
+  if (!f) return;
+  if (f === 'progEx') { progEx = t.value; return render(); }
+  if (f === 'date') { S.draft.date = t.value || today(); if (!t.value) t.value = S.draft.date; }
+  else if (f === 'notes') S.draft.notes = t.value;
+  else if (f === 'w' || f === 'r') S.draft.entries[+t.dataset.e].sets[+t.dataset.s][f] = t.value;
+  else if (f === 'dname') S.split[+t.dataset.sd].name = t.value;
+  else if (f === 'ename') S.split[+t.dataset.sd].exercises[+t.dataset.se].name = t.value;
+  else if (['sets', 'repMin', 'repMax', 'inc'].includes(f)) S.split[+t.dataset.sd].exercises[+t.dataset.se][f] = Math.max(0, +t.value || 0);
+  save();
+});
+// Keep the main window and the overlay in sync.
+window.addEventListener('storage', e => {
+  if (e.key === SK) { S = load(); render(); }
+  if (e.key === TK) tick();
+});
+
+render(); tick();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
