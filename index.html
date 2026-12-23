@@ -56,13 +56,25 @@ body.overlay #timer{padding:6px}
 <script src="coach.js"></script><script src="focus.js"></script>
 </head>
 <body>
+<details id="account" class="sn-panel" style="margin:12px;position:relative;z-index:5">
+<summary>Account & sync · Preview</summary>
+<fieldset style="border:0;display:flex;flex-wrap:wrap;gap:8px">
+<div id="login"><input type="email" placeholder="Email" autocomplete="email"><input type="password" placeholder="Password" autocomplete="current-password"><button class="sn-btn" value="signup">Create account</button><button class="sn-btn" value="signin">Sign in</button></div>
+<div id="profile" hidden><input maxlength="48" placeholder="Display name"><button class="sn-btn" value="name">Save name</button><button class="sn-btn" value="sync">Sync finished workouts</button><button class="sn-btn" value="out">Sign out</button></div>
+</fieldset><output aria-live="polite">Local only · Cloud not configured</output></details>
+<script src="config.js"></script>
+<script src="sync.js"></script>
 <div id="app" class="sn-stack"></div>
 <div id="timer"></div>
 <script>
 (() => {
 const $ = s => document.querySelector(s);
-const SK = 'liftlog', TK = 'liftlog-timer';
 const OVERLAY = new URLSearchParams(location.search).has('overlay');
+// The main window publishes its active account key so the overlay shows the same log.
+const AK = 'liftlog-active';
+let SK = 'liftlog', TK = 'liftlog-timer';
+if (OVERLAY) { const a = localStorage.getItem(AK); if (a && /^liftlog(-preview:[0-9a-f-]+)?$/.test(a)) { SK = a; TK = SK + '-timer'; } }
+else localStorage.setItem(AK, SK);
 if (OVERLAY) document.body.classList.add('overlay');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key = n => String(n).trim().toLowerCase();
@@ -474,13 +486,42 @@ document.addEventListener('change', ev => {
 });
 // Keep the main window and the overlay in sync.
 window.addEventListener('storage', e => {
+  if (OVERLAY && e.key === AK && e.newValue && e.newValue !== SK && /^liftlog(-preview:[0-9a-f-]+)?$/.test(e.newValue)) { SK = e.newValue; TK = SK + '-timer'; S = load(); render(); tick(); return; }
   if (e.key === SK) { S = load(); render(); }
   if (e.key === TK) tick();
 });
 
 render(); tick();
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (OVERLAY) $('#account').hidden=true;
+else LiftSync.mount($('#account'), {
+  switchTo(id){
+    SK=id?'liftlog-preview:'+id:'liftlog'; TK=SK+'-timer'; localStorage.setItem(AK,SK); S=load();
+    // First sign-in on this device: offer once to bring workouts logged while signed out.
+    const asked='liftlog-imported:'+id;
+    if(id && !localStorage.getItem(asked)){
+      let L=null; try{ L=JSON.parse(localStorage.getItem('liftlog')); }catch(e){}
+      const have=new Set(S.sessions.map(s=>String(s.id)));
+      const extra=L && valid(L) ? L.sessions.filter(s=>Number.isSafeInteger(s.id) && !have.has(String(s.id))) : [];
+      if(extra.length){
+        const fresh=localStorage.getItem(SK)==null;
+        if(!fresh && L.unit!==S.unit) alert('This device has '+extra.length+' workouts logged in '+L.unit+' but this account uses '+S.unit+'. They stay in local mode; switch units there and sign in again to bring them over.');
+        else if(confirm('Bring the '+extra.length+' workouts logged on this device into this account? They also stay in local mode.')){
+          if(fresh) S=Object.assign(defState(),L,{sessions:[...L.sessions]});
+          else S.sessions=[...S.sessions,...extra].sort((a,b)=>a.id-b.id);
+          save(); localStorage.setItem(asked,'1');
+        } else localStorage.setItem(asked,'1');
+      } else localStorage.setItem(asked,'1');
+    }
+    tab='log'; progEx=null; render(); tick();
+  },
+  snapshot(){ return JSON.stringify(S); },
+  validate(state){return !problem(state,true);},
+  commit(state,original){ if(JSON.stringify(S)!==original || (localStorage.getItem(SK)??original)!==original) throw Error('Local changes detected. Retry sync.'); localStorage.setItem(SK,JSON.stringify(state)); S=state; render(); }
+});
 })();
 </script>
+<script src="current.js"></script>
+<script src="profile.js"></script>
+<script>if(location.protocol==='https:' || location.hostname==='127.0.0.1') navigator.serviceWorker?.register('./sw.js');</script>
 </body>
 </html>

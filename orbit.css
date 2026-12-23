@@ -20,3 +20,17 @@ body[data-view=history]{--ph:#ff928b;--ph-rgb:255,146,139;--panel:#191c26}
 #detail{scroll-margin-top:84px;min-width:0}
 @media(prefers-reduced-motion:no-preference){.sn-btn,.sn-tab,.sn-input{transition:background-color .2s,border-color .2s,box-shadow .2s}.sn-input:focus{box-shadow:0 0 0 3px #61edff26}.trend i{transform-origin:bottom;animation:rise .45s ease-out}@keyframes rise{from{transform:scaleY(.02)}}}
 @media(max-width:899px){body[data-view=log] .layout>section{order:-1}#detail{scroll-margin-top:65px}}
+
+/* Welcome/profile dialog: keep the primary action visible on short windows, and show a cue when the form scrolls. */
+@media (max-height: 900px) {
+  body .llp-dialog .llp-head .llp-orb { width: 60px; height: 60px; margin-bottom: 0; }
+  body .llp-dialog .llp-head { padding-top: 18px; padding-bottom: 8px; gap: 8px; }
+  body .llp-dialog .llp-hero { padding-bottom: 2px; }
+}
+body .llp-dialog .llp-scroll {
+  background:
+    linear-gradient(var(--panel, #0d1528) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--panel, #0d1528) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, #0009, transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, #0009, transparent) bottom / 100% 10px no-repeat scroll;
+}

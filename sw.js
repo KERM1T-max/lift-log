@@ -1,8 +1,9 @@
 // Offline support: network first so updates land, cache as fallback at the gym.
-const CACHE = 'liftlog-orbit-v6';
+const CACHE = 'liftlog-orbit-v8';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg','./focus.js','./coach.js','./atlas.js','./catalog.js','./orbit.css'];
 // Only the shipped app files are ever cached. Test pages (test-seed.html, coach-test.js) and
 // anything else pass straight to the network and are never kept offline.
+FILES.push('./current.js','./profile.js','./sync.js','./config.js');
 const SHIPPED = new Set(FILES.map(f => new URL(f, self.registration.scope).pathname));
 
 self.addEventListener('install', e => {
@@ -12,7 +13,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('liftlog-orbit-') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
