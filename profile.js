@@ -338,29 +338,24 @@ body.llp-big .ll-set{grid-template-columns:24px 1fr 1fr 44px}
       input.parentNode.insertBefore(label, input);
       label.appendChild(input);
     };
-    wrap(emailInput, 'Email');
-    wrap(pwInput, 'Password');
+    acct.querySelectorAll('label').forEach(l=>{l.classList.add('llp-field');l.querySelector('input').classList.add('sn-input');});
+    acct.querySelector('[value=showLogin]').parentElement.hidden=true;
+    acct.addEventListener('login-mode',e=>setMode(e.detail,false));
     wrap(nameInput, 'Display name');
     acct.querySelectorAll('button').forEach(b => {
       b.type = 'button';
       if (['signup', 'signin', 'sync'].includes(b.value)) b.classList.add('primary');
     });
 
-    // Enter submits the visible action (the original markup has no <form>).
-    acct.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'INPUT') return;
-      const btn = e.target.closest('#login')
-        ? acct.querySelector('#login button[value="' + mode + '"]')
-        : acct.querySelector('#profile button[value="name"]');
-      if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-    });
+    // LiftSync handles Enter for login, name and password fields.
   }
 
   /* ---------- state painting ---------- */
   let mode = store.get(ONBOARD_KEY) === 'account' ? 'signin' : 'signup';
   let signedIn = false;
 
-  function setMode(m) {
+  function setMode(m, notify=true) {
+    if(notify && acct)acct.dispatchEvent(new CustomEvent('select-login',{detail:m}));
     mode = m;
     dlg.dataset.llpMode = m;
     if (pwInput) pwInput.autocomplete = m === 'signup' ? 'new-password' : 'current-password';
@@ -374,7 +369,7 @@ body.llp-big .ll-set{grid-template-columns:24px 1fr 1fr 44px}
     if (!cloud) hint.textContent = 'Accounts and sync are not set up in this build. Everything stays on this device. Use DATA to export a backup.';
     else if (signedIn) hint.textContent = 'Sync is automatic while signed in: finished workouts sync on open, on finish and when you return. Tap Sync to force it. Workouts logged while signed out stay on this device.';
     else if (mode === 'signup') hint.textContent = 'Back up finished workouts and sync them between your phone and Mac. You may need to confirm your email before your first sign-in.';
-    else hint.textContent = 'Sign in to sync finished workouts. Workouts logged while signed out stay on this device, separate from your account.';
+    else hint.textContent = 'Sign in after confirming your email. Local finished workouts will be copied into this account.';
   }
 
   paintIdentity = function () {

@@ -59,8 +59,35 @@ body.overlay #timer{padding:6px}
 <details id="account" class="sn-panel" style="margin:12px;position:relative;z-index:5">
 <summary>Account & sync · Preview</summary>
 <fieldset style="border:0;display:flex;flex-wrap:wrap;gap:8px">
-<div id="login"><input type="email" placeholder="Email" autocomplete="email"><input type="password" placeholder="Password" autocomplete="current-password"><button class="sn-btn" value="signup">Create account</button><button class="sn-btn" value="signin">Sign in</button></div>
-<div id="profile" hidden><input maxlength="48" placeholder="Display name"><button class="sn-btn" value="name">Save name</button><button class="sn-btn" value="sync">Sync finished workouts</button><button class="sn-btn" value="out">Sign out</button></div>
+<style>
+#account [hidden]{display:none!important}
+#account fieldset{min-width:0;margin:0}
+#account #login,#account #profile,#account #change{display:grid;gap:10px;width:min(100%,420px);min-width:0}
+#account input{display:block;width:100%;min-width:0;box-sizing:border-box;font-size:16px;padding:10px}
+#account button{min-height:44px;white-space:normal}
+#account button[aria-pressed=true]{color:#0b0f14;background:#6ee7b7}
+#account output{display:block;padding:8px;overflow-wrap:anywhere}
+#account #login,#account #profile{grid-template-columns:minmax(0,1fr)}
+</style>
+<div id="login">
+  <div><button class="sn-btn" value="showLogin" aria-pressed="true">Sign in</button> <button class="sn-btn" value="showSignup" aria-pressed="false">Sign up</button></div>
+  <label>Email<input type="email" autocomplete="email" placeholder="Email"></label>
+  <label>Password<input type="password" placeholder="Password" autocomplete="current-password"></label>
+  <label hidden id="repeatLabel">Confirm password<input id="repeatPass" type="password" autocomplete="new-password"></label>
+  <button class="sn-btn" value="signup" hidden>Create account</button>
+  <button class="sn-btn" value="signin">Sign in</button>
+  <button type="button" class="sn-btn" value="reveal">Show password</button>
+  <button class="sn-btn" value="resend">Resend confirmation email</button>
+</div>
+<div id="profile" hidden><input maxlength="48" placeholder="Display name"><button class="sn-btn" value="name">Save name</button><button class="sn-btn" value="sync">Sync finished workouts</button>
+  <button class="sn-btn" value="change">Change password</button>
+  <div id="change" hidden>
+    <label>New password<input id="newPass" type="password" autocomplete="new-password"></label>
+    <label>Confirm new password<input id="repeatNew" type="password" autocomplete="new-password"></label>
+    <button class="sn-btn" value="updatePass">Save password</button><button class="sn-btn" value="cancelPass">Cancel</button>
+  </div>
+  <small role="status" id="passStatus"></small>
+  <button class="sn-btn" value="out">Sign out</button></div>
 </fieldset><output aria-live="polite">Local only · Cloud not configured</output></details>
 <script src="config.js"></script>
 <script src="sync.js"></script>
@@ -493,27 +520,50 @@ window.addEventListener('storage', e => {
 });
 
 render(); tick();
+// Signing in never hides signed-out workouts. Every local workout not yet brought into this
+// account is copied in automatically (the local copy stays as it was). Brought ids are remembered
+// per account, so a workout later deleted from the account is not re-added on the next sign-in.
+const LB_PER_KG = 2.20462262;
+function adoptLocal(id) {
+  let L = null; try { L = JSON.parse(localStorage.getItem('liftlog')); } catch (e) {}
+  if (!L || !valid(L)) return 0;
+  const doneKey = 'liftlog-merged:' + id;
+  let done; try { done = new Set(JSON.parse(localStorage.getItem(doneKey)) || []); } catch (e) { done = new Set(); }
+  const fresh = localStorage.getItem(SK) == null;
+  if (fresh) S = Object.assign(defState(), L, { sessions: [], draft: null });
+  const lu = L.unit || 'lb', su = S.unit || 'lb';
+  const factor = lu === su ? 1 : lu === 'kg' ? LB_PER_KG : 1 / LB_PER_KG;
+  const byId = new Map(S.sessions.map(s => [String(s.id), s]));
+  let next = Math.max(Date.now(), ...S.sessions.map(s => +s.id || 0), ...L.sessions.map(s => +s.id || 0)) + 1;
+  let added = 0, changed = false;
+  for (const s of L.sessions) {
+    const lid = String(s.id);
+    if (done.has(lid)) continue;
+    const copy = JSON.parse(JSON.stringify(s));
+    delete copy.replaces;
+    // Different units: convert the account copy so it can sync; the local original keeps its unit.
+    if (factor !== 1) for (const e of copy.entries) for (const t of e.sets) if (+t.w) t.w = r1(+t.w * factor);
+    const same = byId.get(lid);
+    if (same && JSON.stringify(same) === JSON.stringify(copy)) { done.add(lid); changed = true; continue; }
+    if (same || !Number.isSafeInteger(copy.id)) copy.id = next++;
+    S.sessions.push(copy); byId.set(String(copy.id), copy); done.add(lid); added++; changed = true;
+  }
+  // A workout in progress while signed out moves into the account if the account has none running.
+  if (L.draft && !S.draft) {
+    S.draft = L.draft; if (S.draft.editId != null && !byId.has(String(S.draft.editId))) { S.draft.day = -1; delete S.draft.editId; }
+    L.draft = null; localStorage.setItem('liftlog', JSON.stringify(L)); changed = true;
+  }
+  if (changed || fresh) { S.sessions.sort((a, b) => a.id - b.id); save(); }
+  localStorage.setItem(doneKey, JSON.stringify([...done]));
+  return added;
+}
 if (OVERLAY) $('#account').hidden=true;
 else LiftSync.mount($('#account'), {
   switchTo(id){
     SK=id?'liftlog-preview:'+id:'liftlog'; TK=SK+'-timer'; localStorage.setItem(AK,SK); S=load();
-    // First sign-in on this device: offer once to bring workouts logged while signed out.
-    const asked='liftlog-imported:'+id;
-    if(id && !localStorage.getItem(asked)){
-      let L=null; try{ L=JSON.parse(localStorage.getItem('liftlog')); }catch(e){}
-      const have=new Set(S.sessions.map(s=>String(s.id)));
-      const extra=L && valid(L) ? L.sessions.filter(s=>Number.isSafeInteger(s.id) && !have.has(String(s.id))) : [];
-      if(extra.length){
-        const fresh=localStorage.getItem(SK)==null;
-        if(!fresh && L.unit!==S.unit) alert('This device has '+extra.length+' workouts logged in '+L.unit+' but this account uses '+S.unit+'. They stay in local mode; switch units there and sign in again to bring them over.');
-        else if(confirm('Bring the '+extra.length+' workouts logged on this device into this account? They also stay in local mode.')){
-          if(fresh) S=Object.assign(defState(),L,{sessions:[...L.sessions]});
-          else S.sessions=[...S.sessions,...extra].sort((a,b)=>a.id-b.id);
-          save(); localStorage.setItem(asked,'1');
-        } else localStorage.setItem(asked,'1');
-      } else localStorage.setItem(asked,'1');
-    }
+    const brought = id ? adoptLocal(id) : 0;
     tab='log'; progEx=null; render(); tick();
+    return brought;
   },
   snapshot(){ return JSON.stringify(S); },
   validate(state){return !problem(state,true);},
