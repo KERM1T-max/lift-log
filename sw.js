@@ -1,5 +1,5 @@
 // Offline support: network first so updates land, cache as fallback at the gym.
-const CACHE = 'liftlog-orbit-v8';
+const CACHE = 'liftlog-orbit-v9';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg','./focus.js','./coach.js','./atlas.js','./catalog.js','./orbit.css'];
 // Only the shipped app files are ever cached. Test pages (test-seed.html, coach-test.js) and
 // anything else pass straight to the network and are never kept offline.

@@ -372,7 +372,7 @@ body.llp-big .ll-set{grid-template-columns:24px 1fr 1fr 44px}
   function paintAccountHint() {
     const hint = $('#llp-acct-hint');
     if (!cloud) hint.textContent = 'Accounts and sync are not set up in this build. Everything stays on this device. Use DATA to export a backup.';
-    else if (signedIn) hint.textContent = 'Sync is manual: tap Sync to merge finished workouts with your account. Workouts logged while signed out stay on this device.';
+    else if (signedIn) hint.textContent = 'Sync is automatic while signed in: finished workouts sync on open, on finish and when you return. Tap Sync to force it. Workouts logged while signed out stay on this device.';
     else if (mode === 'signup') hint.textContent = 'Back up finished workouts and sync them between your phone and Mac. You may need to confirm your email before your first sign-in.';
     else hint.textContent = 'Sign in to sync finished workouts. Workouts logged while signed out stay on this device, separate from your account.';
   }

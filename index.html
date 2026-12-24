@@ -437,7 +437,7 @@ document.addEventListener('click', ev => {
   else if (a === 'rmset') { D.entries[ei].sets.splice(si, 1); save(); }
   else if (a === 'addset') { const s = D.entries[ei].sets; s.push({ w: '', r: '' }); save(); }
   else if (a === 'addex') { const n = $('#newEx').value.trim(); if (!n) return; const c = cfg(n); D.entries.push({ name: n, sets: Array.from({ length: c.sets }, () => ({ w: '', r: '' })) }); save(); }
-  else if (a === 'finish') { if (!finish()) return; tab = 'history'; }
+  else if (a === 'finish') { if (!finish()) return; tab = 'history'; dispatchEvent(new Event('liftlog-finished')); }
   else if (a === 'discard') { if (!confirm(editing(D) ? 'Cancel editing? The saved session stays as it was.' : 'Discard this session?')) return; S.draft = null; save(); }
   else if (a === 'editses') {
     const s = S.sessions.find(x => String(x.id) === t.dataset.id); if (!s) return;
@@ -476,6 +476,7 @@ document.addEventListener('change', ev => {
   const f = t.dataset && t.dataset.f;
   if (!f) return;
   if (f === 'progEx') { progEx = t.value; return render(); }
+  if (['date', 'notes', 'w', 'r'].includes(f) && !S.draft) return; // late edit after the workout finished
   if (f === 'date') { S.draft.date = t.value || today(); if (!t.value) t.value = S.draft.date; }
   else if (f === 'notes') S.draft.notes = t.value;
   else if (f === 'w' || f === 'r') S.draft.entries[+t.dataset.e].sets[+t.dataset.s][f] = t.value;
